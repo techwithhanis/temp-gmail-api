@@ -105,6 +105,9 @@ class PublicInboxStore:
                 "Public mode needs GMAIL_EMAIL to be configured on the server."
             )
         local, domain = account.split("@", 1)
+        # Only Gmail ignores dots; Outlook, Yahoo and the rest need +tags.
+        if style == "dot" and domain not in {"gmail.com", "googlemail.com"}:
+            style = "plus"
         if style == "dot":
             # A dot variation is a plain-looking gmail.com address with no plus sign.
             bare = local.replace(".", "")

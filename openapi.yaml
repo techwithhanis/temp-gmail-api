@@ -225,6 +225,53 @@ paths:
       responses:
         "200": { description: Code found, content: { application/json: { schema: { $ref: "#/components/schemas/Otp" } } } }
         "404": { description: Nothing arrived in time }
+  /api/verify/email:
+    get:
+      summary: Validate an email address (syntax, MX, disposable, role account)
+      parameters:
+        - { name: email, in: query, required: true, schema: { type: string } }
+        - { name: dns, in: query, schema: { type: boolean, default: true } }
+      responses:
+        "200": { description: Verification result }
+        "400": { description: email missing }
+  /api/verify/disposable:
+    get:
+      summary: Score a domain on how disposable it looks (0-100)
+      parameters:
+        - { name: domain, in: query, schema: { type: string } }
+        - { name: email, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Disposable report }
+  /api/verify/phone:
+    get:
+      summary: Validate and format a phone number
+      parameters:
+        - { name: number, in: query, required: true, schema: { type: string } }
+        - { name: country, in: query, schema: { type: string, example: IN } }
+      responses:
+        "200": { description: Phone report }
+  /api/verify/bin:
+    get:
+      summary: Identify a card network from its BIN and Luhn-check a full number
+      parameters:
+        - { name: bin, in: query, required: true, schema: { type: string, example: "424242" } }
+      responses:
+        "200": { description: BIN report (issuing bank is never guessed) }
+  /api/seo/audit:
+    get:
+      summary: On-page SEO audit of a URL
+      parameters:
+        - { name: url, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: SEO report with score, checks and failures }
+        "502": { description: The page could not be fetched }
+  /api/seo/robots:
+    get:
+      summary: Read robots.txt and list declared sitemaps
+      parameters:
+        - { name: url, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: robots and sitemap report }
   /api/aliases/stats:
     get:
       summary: Per-alias health report with a healthy/watch/retire verdict

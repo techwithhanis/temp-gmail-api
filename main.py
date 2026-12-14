@@ -18,7 +18,7 @@ from services.alias_generator import (
     generate_dot_aliases,
     generate_plus_alias,
 )
-from services import otp, public_inbox
+from services import otp, public_inbox, seo, verify
 from services.imap_client import GmailImapService, ImapConfigError, ImapSettings
 from services.registry import AliasRegistry
 from services.webhooks import InboxWatcher, WebhookStore
@@ -37,6 +37,24 @@ def _is_after(raw_date: Optional[str], cutoff: datetime) -> bool:
     if cutoff.tzinfo is None:
         cutoff = cutoff.replace(tzinfo=timezone.utc)
     return parsed >= cutoff
+
+
+_IMAP_HOSTS = {
+    "gmail.com": "imap.gmail.com",
+    "googlemail.com": "imap.gmail.com",
+    "outlook.com": "outlook.office365.com",
+    "hotmail.com": "outlook.office365.com",
+    "live.com": "outlook.office365.com",
+    "yahoo.com": "imap.mail.yahoo.com",
+    "icloud.com": "imap.mail.me.com",
+    "zoho.com": "imap.zoho.com",
+}
+
+
+def _default_imap_host(email: str) -> str:
+    """The IMAP server for a well-known provider, so only the address is needed."""
+    domain = (email or "").strip().lower().rsplit("@", 1)[-1]
+    return _IMAP_HOSTS.get(domain, "")
 
 
 def create_app(
@@ -80,15 +98,18 @@ def create_app(
         entry = entry.strip()
         if not entry or ":" not in entry:
             continue
-        pool_email, pool_password = entry.split(":", 1)
-        pool_email = pool_email.strip().lower()
+        # email:password or email:password:imap-host (Outlook, Yahoo, custom IMAP)
+        parts = entry.split(":")
+        pool_email = parts[0].strip().lower()
+        pool_password = parts[1].strip() if len(parts) > 1 else ""
+        pool_host = parts[2].strip() if len(parts) > 2 else _default_imap_host(pool_email)
         if not pool_email or pool_email in pool:
             continue
         pool[pool_email] = GmailImapService(
             ImapSettings(
-                host=service.settings.host,
+                host=pool_host or service.settings.host,
                 email=pool_email,
-                app_password=pool_password.strip(),
+                app_password=pool_password,
                 folder=service.settings.folder,
             )
         )
@@ -575,6 +596,64 @@ def create_app(
         else:
             return jsonify({"error": "action must be 'start' or 'stop'"}), 400
         return jsonify({"action": action, "changed": changed, **watcher.status()})
+
+    @app.get("/api/verify/email")
+    @require_api_key
+    def verify_email_endpoint() -> Any:
+        """Validate an email address: syntax, MX, disposable, role account."""
+        email = (request.args.get("email") or "").strip()
+        if not email:
+            return jsonify({"error": "email is required"}), 400
+        check_dns = request.args.get("dns", "true").lower() in {"1", "true", "yes"}
+        return jsonify(verify.verify_email(email, check_dns=check_dns))
+
+    @app.get("/api/verify/disposable")
+    @require_api_key
+    def verify_disposable_endpoint() -> Any:
+        """Score a domain on how disposable it looks (0-100)."""
+        domain = (request.args.get("domain") or request.args.get("email") or "").strip()
+        if "@" in domain:
+            domain = domain.rsplit("@", 1)[1]
+        if not domain:
+            return jsonify({"error": "domain is required"}), 400
+        return jsonify(verify.is_disposable(domain))
+
+    @app.get("/api/verify/phone")
+    @require_api_key
+    def verify_phone_endpoint() -> Any:
+        """Validate and format a phone number."""
+        number = (request.args.get("number") or request.args.get("phone") or "").strip()
+        if not number:
+            return jsonify({"error": "number is required"}), 400
+        return jsonify(verify.verify_phone(number, region=request.args.get("country", "")))
+
+    @app.get("/api/verify/bin")
+    @require_api_key
+    def verify_bin_endpoint() -> Any:
+        """Identify a card network from its BIN, and Luhn-check a full number."""
+        value = (request.args.get("bin") or request.args.get("card") or "").strip()
+        if not value:
+            return jsonify({"error": "bin is required"}), 400
+        return jsonify(verify.lookup_bin(value))
+
+    @app.get("/api/seo/audit")
+    @require_api_key
+    def seo_audit_endpoint() -> Any:
+        """On-page SEO report for a URL: title, meta, headings, links, score."""
+        url = (request.args.get("url") or "").strip()
+        if not url:
+            return jsonify({"error": "url is required"}), 400
+        report = seo.audit(url)
+        return (jsonify(report), 502) if report.get("error") else jsonify(report)
+
+    @app.get("/api/seo/robots")
+    @require_api_key
+    def seo_robots_endpoint() -> Any:
+        """Read a site's robots.txt and list its sitemaps."""
+        url = (request.args.get("url") or "").strip()
+        if not url:
+            return jsonify({"error": "url is required"}), 400
+        return jsonify(seo.robots_and_sitemap(url))
 
     @app.get("/api/docs")
     @limiter.exempt

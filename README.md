@@ -137,6 +137,40 @@ across every mailbox, least-loaded first — so one account never carries all th
 > sites accept it as a normal gmail.com address. Run public mode on a throwaway account only:
 > whoever owns it can read every guest's mail.
 
+## Developer utility APIs
+
+The checks a signup flow usually needs, bundled in — all computed locally, so there is no
+third-party key, no credits and no per-request charge.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/verify/email?email=` | Syntax, MX records, deliverability, role account, free provider, Gravatar |
+| `GET /api/verify/disposable?domain=` | Disposable score 0-100, with the reasons |
+| `GET /api/verify/phone?number=&country=` | Validity, E.164 formatting, region, line type |
+| `GET /api/verify/bin?bin=` | Card network from the IIN range, plus a Luhn check on a full number |
+| `GET /api/seo/audit?url=` | On-page SEO report: title, meta, headings, images, links, 17 checks and a score |
+| `GET /api/seo/robots?url=` | robots.txt rules and the sitemaps it declares |
+
+```bash
+curl "localhost:5000/api/verify/email?email=support@acme.com"
+curl "localhost:5000/api/seo/audit?url=https://example.com"
+```
+
+Two honest limits: the issuing **bank** for a BIN needs a licensed database, so that field stays
+`null` rather than guessed; and backlink or domain-authority metrics would need a paid Moz/Ahrefs
+key, so they are not faked here.
+
+## Other mailbox providers
+
+Gmail is the default, but the IMAP layer is provider-agnostic. Add Outlook, Yahoo, iCloud, Zoho or
+any custom IMAP server to the pool — the host is filled in for known providers:
+
+```bash
+GMAIL_ACCOUNTS=a@gmail.com:app-pass,b@outlook.com:app-pass,c@company.com:pass:imap.company.com
+```
+
+Only Gmail ignores dots, so non-Gmail accounts automatically use `+tag` aliases.
+
 ## Command line
 
 ```bash
@@ -172,6 +206,8 @@ Pipe it straight into scripts: `CODE=$(python cli.py otp "$ALIAS" --wait 90)`
 - **MCP server** — `mcp_server.py` — AI agents get alias + OTP tools over stdio, no dependencies
 - **CLI** — `python cli.py otp <alias> --wait 60` prints just the code, script-friendly
 - **Per-alias analytics** — `GET /api/aliases/stats` — healthy / watch / retire verdict
+- **Developer utilities** — email verification, disposable-domain scoring, phone validation, card BIN lookup, on-page SEO audit — all local, no paid API
+- **Any IMAP provider** — Gmail, Outlook, Yahoo, iCloud, Zoho or your own server
 - **Interactive API docs** — Swagger UI at `/api/docs`, OpenAPI spec at `/openapi.yaml`
 - **Rate limiting + optional API key** — `Flask-Limiter` and `X-API-Key` header auth
 
@@ -288,6 +324,6 @@ Yes, MIT licensed and self-hosted. No credits, no per-request pricing.
 
 ---
 
-**Keywords:** temp mail, temporary email, disposable email, temp gmail, gmail alias generator,
+**Keywords:** temp mail, email verification API, disposable email checker, phone number validation, BIN lookup, SEO audit API, temp outlook, temporary email, disposable email, temp gmail, gmail alias generator,
 gmail dot trick, plus addressing, OTP API, read OTP from email, email verification API, IMAP API,
 self-hosted temp mail, MCP server, signup automation, Flask REST API, Docker.

@@ -3,3 +3,7 @@ Flask-Limiter>=3.5.0,<4.0.0
 imap-tools>=1.6.0,<2.0.0
 python-dotenv>=1.0.0,<2.0.0
 pytest>=8.0.0,<10.0.0
+
+# Optional but recommended: better MX checks and phone parsing
+dnspython>=2.6.0,<3.0.0
+phonenumbers>=8.13.0,<10.0.0

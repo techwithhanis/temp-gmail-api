@@ -1,0 +1,11 @@
+[project]
+name = "temp-gmail-api"
+version = "1.0.0"
+description = "TechWithHanish — Self-hosted Gmail Dot/Plus Alias & IMAP Inbox API"
+authors = [{ name = "TechWithHanish" }]
+readme = "README.md"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

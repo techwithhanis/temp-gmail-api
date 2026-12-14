@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ brand }} — Temp-Gmail Alias & Inbox API</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111a2e;
+      --border: #22304f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1080px; margin: 0 auto; display: grid; gap: 20px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px 20px; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    }
+    .brand { font-size: 1.25rem; font-weight: 700; letter-spacing: 0.3px; }
+    .brand span { color: var(--accent); }
+    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; color: var(--green); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.6px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%; padding: 9px 11px; margin-bottom: 12px; border-radius: 8px;
+      background: #0b1324; border: 1px solid var(--border); color: var(--text);
+    }
+    .row { display: flex; gap: 10px; }
+    button {
+      padding: 9px 14px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600;
+      background: var(--accent); color: #082f49;
+    }
+    button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--red); color: #fff; font-size: 0.78rem; padding: 5px 10px; }
+    .list { margin-top: 12px; display: grid; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .item {
+      background: #0b1324; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 0.88rem; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    footer { text-align: center; color: var(--muted); font-size: 0.82rem; padding: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="brand"><span>{{ brand }}</span> — Temp-Gmail Alias &amp; Inbox</div>
+        <div class="muted">Own-Inbox Gmail Dot/Plus Aliases &amp; IMAP Reader API</div>
+      </div>
+      <div class="badge" id="statusBadge">Checking API...</div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Alias Generator</h2>
+        <label for="baseEmail">Base Gmail Address</label>
+        <input id="baseEmail" type="email" value="{{ default_email }}" placeholder="you@gmail.com" />
+        <div class="row">
+          <div style="flex:1">
+            <label for="aliasMode">Mode</label>
+            <select id="aliasMode">
+              <option value="dot">Dot Trick (u.s.er@gmail.com)</option>
+              <option value="plus">Plus Tag (user+tag@gmail.com)</option>
+            </select>
+          </div>
+          <div style="width:110px">
+            <label for="aliasCount">Count</label>
+            <input id="aliasCount" type="number" min="1" max="100" value="8" />
+          </div>
+        </div>
+        <div class="row">
+          <button onclick="generateAliases()">Generate Aliases</button>
+          <button class="secondary" onclick="generateAliases(true)">Randomize</button>
+        </div>
+        <div id="aliasList" class="list"></div>
+      </section>
+
+      <section class="card">
+        <h2>IMAP Inbox</h2>
+        <label for="filterTo">Filter by Recipient Alias (optional)</label>
+        <input id="filterTo" type="email" placeholder="Leave blank for all inbox messages" />
+        <button onclick="loadMessages()">Refresh Inbox</button>
+        <div id="messageList" class="list"></div>
+      </section>
+    </div>
+
+    <footer>Built by <strong>{{ brand }}</strong> &bull; MIT Licensed</footer>
+  </div>
+
+  <script>
+    async function checkHealth() {
+      const badge = document.getElementById("statusBadge");
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        badge.textContent = data.imap_configured ? "API Ready (IMAP Configured)" : "API Ready (Alias Only / Set .env)";
+      } catch {
+        badge.textContent = "API Offline";
+      }
+    }
+
+    async function generateAliases(randomize = false) {
+      const email = document.getElementById("baseEmail").value.trim();
+      const mode = document.getElementById("aliasMode").value;
+      const count = document.getElementById("aliasCount").value || 8;
+      const box = document.getElementById("aliasList");
+      box.innerHTML = "<div class='muted'>Generating...</div>";
+      const res = await fetch(`/api/aliases?email=${encodeURIComponent(email)}&mode=${mode}&count=${count}&random=${randomize}`);
+      const data = await res.json();
+      if (!res.ok) {
+        box.innerHTML = `<div class='muted'>${data.error || "Error"}</div>`;
+        return;
+      }
+      box.innerHTML = data.aliases.map(a => `
+        <div class="item">
+          <span>${a}</span>
+          <button class="secondary" onclick="navigator.clipboard.writeText('${a}')">Copy</button>
+        </div>
+      `).join("");
+    }
+
+    async function loadMessages() {
+      const to = document.getElementById("filterTo").value.trim();
+      const box = document.getElementById("messageList");
+      box.innerHTML = "<div class='muted'>Loading inbox...</div>";
+      const url = to ? `/api/messages?to=${encodeURIComponent(to)}` : "/api/messages";
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) {
+        box.innerHTML = `<div class='muted'>${data.error || "Failed to fetch messages"}</div>`;
+        return;
+      }
+      if (!data.messages.length) {
+        box.innerHTML = "<div class='muted'>No messages found.</div>";
+        return;
+      }
+      box.innerHTML = data.messages.map(m => `
+        <div class="item">
+          <div>
+            <div><strong>${m.subject}</strong></div>
+            <div class="muted">From: ${m.from} &bull; To: ${(m.to || []).join(", ")}</div>
+            <div class="muted">${(m.text || "").slice(0, 120)}</div>
+          </div>
+          <button class="danger" onclick="deleteMessage('${m.uid}')">Delete</button>
+        </div>
+      `).join("");
+    }
+
+    async function deleteMessage(uid) {
+      const res = await fetch(`/api/messages/${encodeURIComponent(uid)}`, { method: "DELETE" });
+      if (res.ok) loadMessages();
+    }
+
+    checkHealth();
+  </script>
+</body>
+</html>

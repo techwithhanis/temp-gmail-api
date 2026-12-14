@@ -6,6 +6,8 @@
 [![Flask](https://img.shields.io/badge/flask-3.x-black)](https://flask.palletsprojects.com/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/techwithhanis/temp-gmail-api/pulls)
+[![Docker](https://img.shields.io/badge/docker-compose%20ready-2496ED)](Dockerfile)
+[![Stars](https://img.shields.io/github/stars/techwithhanis/temp-gmail-api?style=social)](https://github.com/techwithhanis/temp-gmail-api/stargazers)
 
 Sign-up forms, trials, newsletters — every one of them wants an email. Instead of a throwaway service you can't read, this generates **aliases of your own Gmail** (`j.o.h.n@gmail.com`, `john+netflix@gmail.com`) that deliver straight to your real inbox, and gives you an API to read and delete those mails programmatically.
 
@@ -57,6 +59,15 @@ python main.py
 Open <http://127.0.0.1:5000> — done.
 
 > `.env` needs a [Google App Password](https://myaccount.google.com/apppasswords) (2-Step Verification must be on). Your normal Gmail password will not work, and the app never sends your credentials anywhere except Google's IMAP server.
+
+## Docker (10 seconds)
+
+```bash
+cp .env.example .env     # add your Gmail + App Password
+docker compose up -d
+```
+
+App runs on <http://localhost:5000> behind gunicorn, as a non-root user, with a built-in healthcheck.
 
 ## API reference
 

@@ -175,6 +175,56 @@ paths:
       responses:
         "200": { description: Deleted }
         "404": { description: Not registered }
+  /api/public/inbox:
+    post:
+      summary: Issue a throwaway gmail.com address (public temp-mail mode)
+      description: >
+        Returns a real gmail.com alias of the server's configured account plus a
+        private token. Calling it again is how a user changes their address.
+        No API key required; disabled unless PUBLIC_MODE=true.
+      security: []
+      parameters:
+        - { name: style, in: query, schema: { type: string, enum: [plus, dot], default: plus } }
+        - { name: ttl, in: query, schema: { type: integer, description: Minutes, maximum: 1440 } }
+      responses:
+        "201": { description: New guest inbox }
+        "403": { description: Public mode disabled }
+        "503": { description: Server has no Gmail account configured }
+  /api/public/inbox/{token}:
+    get:
+      summary: Read a guest inbox with OTP codes already extracted
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Messages, newest code and magic link }
+        "404": { description: Unknown or expired token }
+    delete:
+      summary: Release a guest inbox
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Released }
+  /api/public/inbox/{token}/extend:
+    post:
+      summary: Extend a guest inbox's lifetime
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: minutes, in: query, schema: { type: integer, default: 60, maximum: 1440 } }
+      responses:
+        "200": { description: New expiry }
+  /api/public/otp/{token}:
+    get:
+      summary: Block until the guest inbox receives a verification code
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 120 } }
+      responses:
+        "200": { description: Code found, content: { application/json: { schema: { $ref: "#/components/schemas/Otp" } } } }
+        "404": { description: Nothing arrived in time }
   /api/aliases/stats:
     get:
       summary: Per-alias health report with a healthy/watch/retire verdict

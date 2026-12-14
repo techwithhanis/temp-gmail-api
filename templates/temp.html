@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Temp Gmail — instant disposable address</title>
+<style>
+  :root { --bg:#0b0f17; --card:#131a26; --line:#223049; --text:#e6edf7; --muted:#8aa0bd;
+          --accent:#4f9dff; --good:#3ddc97; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .wrap { max-width:860px; margin:0 auto; padding:48px 20px 80px; }
+  h1 { font-size:30px; margin:0 0 6px; letter-spacing:-.4px; }
+  .sub { color:var(--muted); margin:0 0 28px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
+          padding:22px; margin-bottom:18px; }
+  .addr { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .addr input { flex:1; min-width:260px; background:#0d131e; border:1px solid var(--line);
+                color:var(--text); border-radius:10px; padding:14px 16px; font-size:17px;
+                font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  button { background:var(--accent); color:#06101f; border:0; border-radius:10px;
+           padding:13px 18px; font-size:15px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+  .meta { color:var(--muted); font-size:14px; }
+  .otp { margin-top:18px; padding:18px; border:1px dashed var(--good); border-radius:12px;
+         display:none; }
+  .otp.show { display:block; }
+  .code { font-size:36px; letter-spacing:7px; font-weight:700; color:var(--good);
+          font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .mail { border-top:1px solid var(--line); padding:16px 0; }
+  .mail:first-of-type { border-top:0; }
+  .mail h3 { margin:0 0 4px; font-size:16px; }
+  .mail .from { color:var(--muted); font-size:14px; }
+  .mail pre { white-space:pre-wrap; color:#c6d4e8; font-size:14px; max-height:220px;
+              overflow:auto; background:#0d131e; border-radius:8px; padding:12px; }
+  .pill { background:#0d131e; border:1px solid var(--line); border-radius:999px;
+          padding:3px 10px; font-size:13px; color:var(--good); }
+  .empty { color:var(--muted); text-align:center; padding:26px 0; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:13px; margin-top:28px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Temp Gmail</h1>
+  <p class="sub">A real <strong>gmail.com</strong> address, instantly. Mail and verification codes appear below on their own.</p>
+
+  <div class="card">
+    <div class="addr">
+      <input id="address" readonly placeholder="Click “Get address” to start" />
+      <button id="copy" disabled>Copy</button>
+      <button id="new">Get address</button>
+    </div>
+    <div class="row">
+      <span class="meta" id="expiry"></span>
+      <span class="meta" id="status"></span>
+      <button class="ghost" id="extend" style="display:none">+1 hour</button>
+    </div>
+    <div class="otp" id="otpBox">
+      <div class="meta">Verification code received</div>
+      <div class="code" id="otpCode"></div>
+      <div class="row">
+        <button id="copyCode">Copy code</button>
+        <a id="magic" href="#" target="_blank" rel="noopener" style="display:none">Open verification link</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="inbox">
+    <div class="empty">No mail yet. Use the address above anywhere and it lands here.</div>
+  </div>
+
+  <footer>
+    Addresses are aliases of this server's own Gmail account, so sites accept them as normal
+    gmail.com addresses. Do not use them for anything private — the server owner can read this mailbox.
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem('tg_token') || '';
+let timer = null;
+
+async function newInbox() {
+  $('new').disabled = true;
+  $('status').textContent = 'Creating…';
+  try {
+    const res = await fetch('/api/public/inbox', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) { $('status').textContent = data.error; return; }
+    token = data.token;
+    localStorage.setItem('tg_token', token);
+    $('address').value = data.alias;
+    $('copy').disabled = false;
+    $('extend').style.display = '';
+    $('otpBox').classList.remove('show');
+    $('inbox').innerHTML = '<div class="empty">Waiting for mail…</div>';
+    poll();
+  } finally {
+    $('new').disabled = false;
+  }
+}
+
+function fmtExpiry(iso) {
+  const mins = Math.max(0, Math.round((new Date(iso) - new Date()) / 60000));
+  return `Expires in ${mins} min`;
+}
+
+async function poll() {
+  if (!token) return;
+  try {
+    const res = await fetch('/api/public/inbox/' + token);
+    const data = await res.json();
+    if (data.error) {
+      $('status').textContent = data.error;
+      if (res.status === 404) { token = ''; localStorage.removeItem('tg_token'); }
+      return;
+    }
+    $('address').value = data.alias;
+    $('copy').disabled = false;
+    $('extend').style.display = '';
+    $('expiry').textContent = fmtExpiry(data.expires_at);
+    $('status').textContent = data.count ? `${data.count} message(s)` : 'Waiting for mail…';
+
+    if (data.code) {
+      $('otpCode').textContent = data.code;
+      $('otpBox').classList.add('show');
+    }
+    if (data.magic_link) {
+      $('magic').href = data.magic_link;
+      $('magic').style.display = '';
+      $('otpBox').classList.add('show');
+    }
+    render(data.messages || []);
+  } catch (err) {
+    $('status').textContent = 'Connection problem';
+  }
+}
+
+function render(messages) {
+  if (!messages.length) {
+    $('inbox').innerHTML = '<div class="empty">Waiting for mail…</div>';
+    return;
+  }
+  $('inbox').innerHTML = messages.map(m => `
+    <div class="mail">
+      <h3>${esc(m.subject || '(no subject)')} ${m.code ? `<span class="pill">${esc(m.code)}</span>` : ''}</h3>
+      <div class="from">${esc(m.from || '')} · ${esc((m.date || '').replace('T', ' ').slice(0, 16))}</div>
+      ${m.text ? `<pre>${esc(m.text.slice(0, 1200))}</pre>` : ''}
+    </div>`).join('');
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+$('new').onclick = newInbox;
+$('copy').onclick = () => navigator.clipboard.writeText($('address').value);
+$('copyCode').onclick = () => navigator.clipboard.writeText($('otpCode').textContent);
+$('extend').onclick = async () => {
+  await fetch(`/api/public/inbox/${token}/extend?minutes=60`, { method: 'POST' });
+  poll();
+};
+
+if (token) poll();
+timer = setInterval(poll, 7000);
+</script>
+</body>
+</html>

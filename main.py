@@ -18,7 +18,7 @@ from services.alias_generator import (
     generate_dot_aliases,
     generate_plus_alias,
 )
-from services import otp
+from services import otp, public_inbox
 from services.imap_client import GmailImapService, ImapConfigError, ImapSettings
 from services.registry import AliasRegistry
 from services.webhooks import InboxWatcher, WebhookStore
@@ -72,6 +72,37 @@ def create_app(
 
     registry = alias_registry or AliasRegistry(os.getenv("REGISTRY_DB", "aliases.db"))
     webhook_store = WebhookStore(registry.db_path)
+    # Optional pool: GMAIL_ACCOUNTS="a@gmail.com:app-password,b@gmail.com:app-password"
+    pool: dict[str, GmailImapService] = {}
+    if service.settings.email:
+        pool[service.settings.email.lower()] = service
+    for entry in os.getenv("GMAIL_ACCOUNTS", "").split(","):
+        entry = entry.strip()
+        if not entry or ":" not in entry:
+            continue
+        pool_email, pool_password = entry.split(":", 1)
+        pool_email = pool_email.strip().lower()
+        if not pool_email or pool_email in pool:
+            continue
+        pool[pool_email] = GmailImapService(
+            ImapSettings(
+                host=service.settings.host,
+                email=pool_email,
+                app_password=pool_password.strip(),
+                folder=service.settings.folder,
+            )
+        )
+
+    guests = public_inbox.PublicInboxStore(
+        registry.db_path,
+        base_email=service.settings.email,
+        ttl_minutes=int(os.getenv("PUBLIC_TTL_MINUTES", "60")),
+        accounts=list(pool.keys()),
+    )
+
+    def _service_for(account: str) -> GmailImapService:
+        """The IMAP connection that owns a guest alias."""
+        return pool.get((account or "").lower(), service)
     watcher = InboxWatcher(
         service,
         webhook_store,
@@ -325,6 +356,157 @@ def create_app(
 
         leaks = registry.find_leaks(items)
         return jsonify({"scanned": len(items), "count": len(leaks), "leaks": leaks})
+
+    def _public_enabled() -> bool:
+        return os.getenv("PUBLIC_MODE", "false").lower() in {"1", "true", "yes"}
+
+    def _guest_messages(alias: str, limit: int = 25, account: str = "") -> list:
+        """Messages addressed to one guest alias only."""
+        mailbox = _service_for(account)
+        items = mailbox.list_messages(limit=limit, to_filter=alias, include_html=True)
+        if not items:
+            # Gmail search can miss dot variations: fall back to a local match.
+            items = [
+                m
+                for m in mailbox.list_messages(limit=limit, include_html=True)
+                if public_inbox.matches_alias(m, alias)
+            ]
+        return items
+
+    @app.post("/api/public/inbox")
+    @limiter.limit(os.getenv("PUBLIC_RATE_LIMIT", "10 per minute"))
+    def create_public_inbox() -> Any:
+        """Hand a visitor a fresh throwaway gmail.com address. No auth needed."""
+        if not _public_enabled():
+            return jsonify({"error": "Public mode is disabled on this server."}), 403
+
+        payload = request.get_json(silent=True) or {}
+        style = (payload.get("style") or request.args.get("style") or "plus").lower()
+        try:
+            ttl = int(payload.get("ttl_minutes") or request.args.get("ttl", 0)) or None
+        except ValueError:
+            return jsonify({"error": "ttl_minutes must be an integer"}), 400
+
+        try:
+            inbox = guests.create(style=style, ttl_minutes=ttl)
+        except public_inbox.PublicInboxError as exc:
+            return jsonify({"error": str(exc)}), 503
+        return jsonify(inbox), 201
+
+    @app.get("/api/public/inbox/<token>")
+    @limiter.limit(os.getenv("PUBLIC_RATE_LIMIT", "10 per minute"))
+    def read_public_inbox(token: str) -> Any:
+        """Read a guest inbox: its mail, with any OTP code already extracted."""
+        if not _public_enabled():
+            return jsonify({"error": "Public mode is disabled on this server."}), 403
+        try:
+            entry = guests.resolve(token)
+        except public_inbox.PublicInboxError as exc:
+            return jsonify({"error": str(exc)}), 404
+
+        try:
+            items = _guest_messages(entry["alias"], account=entry.get("account", ""))
+        except ImapConfigError as exc:
+            return jsonify({"error": str(exc)}), 503
+        except Exception as exc:
+            return jsonify({"error": f"IMAP fetch failed: {exc}"}), 502
+
+        messages = []
+        for message in items:
+            extracted = otp.extract(message)
+            messages.append(
+                {
+                    "uid": message.get("uid"),
+                    "from": message.get("from"),
+                    "subject": message.get("subject"),
+                    "date": message.get("date"),
+                    "text": message.get("text"),
+                    "code": extracted["code"],
+                    "magic_link": extracted["magic_link"],
+                }
+            )
+
+        newest_code = next((m["code"] for m in messages if m["code"]), None)
+        newest_link = next((m["magic_link"] for m in messages if m["magic_link"]), None)
+        return jsonify(
+            {
+                "alias": entry["alias"],
+                "expires_at": entry["expires_at"],
+                "count": len(messages),
+                "code": newest_code,
+                "magic_link": newest_link,
+                "messages": messages,
+            }
+        )
+
+    @app.get("/api/public/otp/<token>")
+    @limiter.limit(os.getenv("PUBLIC_RATE_LIMIT", "10 per minute"))
+    def public_otp(token: str) -> Any:
+        """Wait for and return just the OTP code for a guest inbox."""
+        if not _public_enabled():
+            return jsonify({"error": "Public mode is disabled on this server."}), 403
+        try:
+            entry = guests.resolve(token)
+        except public_inbox.PublicInboxError as exc:
+            return jsonify({"error": str(exc)}), 404
+
+        try:
+            wait_seconds = max(0, min(int(request.args.get("wait", 0)), 120))
+            interval = max(1, min(int(request.args.get("interval", 3)), 30))
+        except ValueError:
+            return jsonify({"error": "wait and interval must be integers"}), 400
+
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            try:
+                items = _guest_messages(entry["alias"], limit=10, account=entry.get("account", ""))
+            except ImapConfigError as exc:
+                return jsonify({"error": str(exc)}), 503
+            except Exception as exc:
+                return jsonify({"error": f"IMAP fetch failed: {exc}"}), 502
+
+            found = otp.first_with_code(items)
+            if found:
+                found["alias"] = entry["alias"]
+                return jsonify(found)
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(min(interval, max(0, deadline - time.monotonic())))
+
+        return jsonify({"error": "No code yet", "alias": entry["alias"]}), 404
+
+    @app.post("/api/public/inbox/<token>/extend")
+    @limiter.limit(os.getenv("PUBLIC_RATE_LIMIT", "10 per minute"))
+    def extend_public_inbox(token: str) -> Any:
+        """Keep a guest inbox alive for longer."""
+        if not _public_enabled():
+            return jsonify({"error": "Public mode is disabled on this server."}), 403
+        try:
+            minutes = int(request.args.get("minutes", 60))
+        except ValueError:
+            return jsonify({"error": "minutes must be an integer"}), 400
+        try:
+            return jsonify(guests.extend(token, minutes))
+        except public_inbox.PublicInboxError as exc:
+            return jsonify({"error": str(exc)}), 404
+
+    @app.delete("/api/public/inbox/<token>")
+    @limiter.limit(os.getenv("PUBLIC_RATE_LIMIT", "10 per minute"))
+    def release_public_inbox(token: str) -> Any:
+        """Give up a guest inbox early."""
+        if not _public_enabled():
+            return jsonify({"error": "Public mode is disabled on this server."}), 403
+        if not guests.release(token):
+            return jsonify({"error": "Unknown inbox token"}), 404
+        return jsonify({"status": "released"})
+
+    @app.get("/temp")
+    @limiter.exempt
+    def temp_mail_page() -> Any:
+        """Temp-mail style page: one click for an address, OTP shown inline."""
+        if not _public_enabled():
+            return render_template("disabled.html"), 403
+        return render_template("temp.html")
 
     @app.get("/api/aliases/stats")
     @require_api_key

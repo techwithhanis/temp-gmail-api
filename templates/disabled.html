@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Public mode is off</title>
+<style>
+  body { margin:0; background:#0b0f17; color:#e6edf7; display:grid; place-items:center;
+         min-height:100vh; font:16px/1.6 ui-sans-serif,system-ui,sans-serif; }
+  .box { max-width:520px; padding:28px; border:1px solid #223049; border-radius:14px;
+         background:#131a26; }
+  code { background:#0d131e; padding:2px 6px; border-radius:6px; }
+  a { color:#4f9dff; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>Public mode is off</h1>
+    <p>This page hands visitors throwaway aliases of the server's own Gmail account.
+       Anyone with an address could then see mail sent to it, so it stays off by default.</p>
+    <p>To enable it, set <code>PUBLIC_MODE=true</code> in <code>.env</code> and restart.
+       Use a dedicated Gmail account, never your personal one.</p>
+    <p><a href="/">Back to the dashboard</a></p>
+  </div>
+</body>
+</html>

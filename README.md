@@ -102,6 +102,36 @@ The background watcher delivers each new mail — with the OTP already extracted
 
 Per-alias volume, unique senders, leak count and a `healthy` / `watch` / `retire` verdict.
 
+## Temp-mail mode — an address and its OTP from one API call
+
+Turn on `PUBLIC_MODE=true` and `/temp` becomes a temp-mail site: one click gives a visitor a
+**real gmail.com address**, and any verification code that arrives is shown on the page by itself.
+Everything is API-first, so your own app or script can do the same:
+
+```bash
+# 1. get a fresh address (this is also how you "change" the address)
+curl -X POST localhost:5000/api/public/inbox
+# {"alias":"john.doe+bluebkl6h@gmail.com","token":"…","expires_at":"…"}
+
+# 2. read mail, with the OTP already pulled out
+curl localhost:5000/api/public/inbox/$TOKEN
+# {"alias":"…","code":"492018","messages":[…]}
+
+# 3. or just block until the code lands
+curl "localhost:5000/api/public/otp/$TOKEN?wait=60"
+```
+
+The token scopes a visitor to their own address. `?style=dot` gives a plain
+`jo.hn.doe@gmail.com` with no plus sign, for sites that reject `+` addresses.
+
+**Account pool.** Set `GMAIL_ACCOUNTS=a@gmail.com:pass,b@gmail.com:pass` and guests are spread
+across every mailbox, least-loaded first — so one account never carries all the traffic.
+
+> **What this is not.** Nobody can receive mail for an arbitrary `@gmail.com` address — Google
+> owns those. Every address here is an alias of a Gmail account *you* configure, which is why
+> sites accept it as a normal gmail.com address. Run public mode on a throwaway account only:
+> whoever owns it can read every guest's mail.
+
 ## Command line
 
 ```bash
@@ -181,6 +211,11 @@ App runs on <http://localhost:5000> behind gunicorn, as a non-root user, with a 
 | `GET` | `/api/aliases/registered` | List registered aliases |
 | `DELETE` | `/api/aliases/registered/<alias>` | Forget an alias |
 | `GET` | `/api/leaks` | Report aliases receiving mail from unrelated senders |
+| `POST` | `/api/public/inbox` | Issue a throwaway gmail.com address (public mode) |
+| `GET` | `/api/public/inbox/<token>` | That address's mail, OTP already extracted |
+| `GET` | `/api/public/otp/<token>?wait=60` | Block until the code arrives |
+| `POST` | `/api/public/inbox/<token>/extend` | Keep the address alive longer |
+| `DELETE` | `/api/public/inbox/<token>` | Release the address |
 | `GET` | `/api/aliases/stats` | Per-alias health report and verdict |
 | `POST` | `/api/webhooks` | Subscribe a URL to new mail (signed delivery) |
 | `GET` | `/api/webhooks` | List subscriptions |

@@ -24,6 +24,53 @@ curl "http://127.0.0.1:5000/api/aliases?email=john@gmail.com&count=3"
 }
 ```
 
+## The two features nothing else has
+
+**1. Signup automation that actually finishes — `GET /api/otp`**
+
+Submit a signup form, then ask for the code. The API polls your inbox and hands you the OTP or magic link.
+
+```bash
+curl "http://127.0.0.1:5000/api/otp?to=john+netflix@gmail.com&wait=60"
+```
+```json
+{
+  "code": "492018",
+  "magic_link": null,
+  "from": "info@account.netflix.com",
+  "subject": "Your sign-in code",
+  "attempts": 4
+}
+```
+
+No regex in your script, no scraping, no waiting loop — one call that blocks until the mail lands.
+
+**2. Find out who sold your email — `GET /api/leaks`**
+
+Register each alias against the service you gave it to. Later, anything that arrives at that alias from an unrelated sender is flagged.
+
+```bash
+curl -X POST localhost:5000/api/aliases/register \
+  -H "Content-Type: application/json" \
+  -d '{"alias":"john+netflix@gmail.com","service":"netflix.com"}'
+
+curl localhost:5000/api/leaks
+```
+```json
+{
+  "scanned": 100,
+  "count": 1,
+  "leaks": [{
+    "alias": "john+netflix@gmail.com",
+    "registered_to": "netflix.com",
+    "sender_domain": "spamcasino.biz",
+    "subject": "You won a prize!"
+  }]
+}
+```
+
+That is hard proof of which company leaked, sold or lost your address.
+
 ## Why this exists
 
 | Normal temp-mail sites | This |
@@ -40,6 +87,10 @@ curl "http://127.0.0.1:5000/api/aliases?email=john@gmail.com&count=3"
 - **IMAP inbox reader** — `GET /api/messages` — filter by `to`, `from`, `unread`, `limit`
 - **Read & delete single mail** — `GET` / `DELETE /api/messages/<uid>`
 - **Web dashboard** — dark-mode UI for one-click generate, copy, and inbox management
+- **OTP / magic-link extraction** — `GET /api/otp?to=...&wait=60` — blocking poll that returns the code
+- **Alias registry** — `POST /api/aliases/register` — remember which alias went to which service (SQLite, no server needed)
+- **Leak detection** — `GET /api/leaks` — flags mail reaching an alias from an unrelated sender
+- **Interactive API docs** — Swagger UI at `/api/docs`, OpenAPI spec at `/openapi.yaml`
 - **Rate limiting + optional API key** — `Flask-Limiter` and `X-API-Key` header auth
 
 ## Quick start (60 seconds)
@@ -78,6 +129,14 @@ App runs on <http://localhost:5000> behind gunicorn, as a non-root user, with a 
 | `GET` | `/api/messages?to=&from=&unread=&limit=` | List inbox messages |
 | `GET` | `/api/messages/<uid>` | Read a full message |
 | `DELETE` | `/api/messages/<uid>` | Delete a message |
+| `GET` | `/api/otp?to=&wait=&since=` | Wait for and extract an OTP code / magic link |
+| `POST` | `/api/aliases/register` | Record alias → service |
+| `GET` | `/api/aliases/registered` | List registered aliases |
+| `DELETE` | `/api/aliases/registered/<alias>` | Forget an alias |
+| `GET` | `/api/leaks` | Report aliases receiving mail from unrelated senders |
+| `GET` | `/api/docs` | Interactive Swagger UI |
+
+Full interactive reference: run the app and open <http://127.0.0.1:5000/api/docs>
 
 Example — grab the latest OTP sent to one alias:
 

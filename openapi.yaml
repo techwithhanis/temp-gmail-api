@@ -1,0 +1,196 @@
+openapi: 3.0.3
+info:
+  title: Temp-Gmail Alias & Inbox API
+  version: 1.1.0
+  description: >
+    Unlimited disposable email aliases that land in your own Gmail inbox.
+    Generate dot-trick and plus-tag aliases, read and delete mail over IMAP,
+    pull OTP codes automatically, and detect which service leaked your address.
+  license:
+    name: MIT
+    url: https://github.com/techwithhanis/temp-gmail-api/blob/main/LICENSE
+servers:
+  - url: http://127.0.0.1:5000
+    description: Local instance
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    Message:
+      type: object
+      properties:
+        uid: { type: string }
+        subject: { type: string }
+        from: { type: string }
+        to: { type: array, items: { type: string } }
+        date: { type: string, format: date-time }
+        text: { type: string }
+        html: { type: string }
+        seen: { type: boolean }
+    Otp:
+      type: object
+      properties:
+        uid: { type: string }
+        subject: { type: string }
+        from: { type: string }
+        date: { type: string, format: date-time }
+        code: { type: string, nullable: true, example: "492018" }
+        codes: { type: array, items: { type: string } }
+        magic_link: { type: string, nullable: true }
+        magic_links: { type: array, items: { type: string } }
+        attempts: { type: integer }
+    Alias:
+      type: object
+      properties:
+        alias: { type: string, example: "john+netflix@gmail.com" }
+        service: { type: string, example: "netflix.com" }
+        domain: { type: string, example: "netflix.com" }
+        note: { type: string }
+        created_at: { type: string, format: date-time }
+    Leak:
+      type: object
+      properties:
+        alias: { type: string }
+        registered_to: { type: string }
+        expected_domain: { type: string, nullable: true }
+        sender: { type: string }
+        sender_domain: { type: string }
+        subject: { type: string }
+        date: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+security:
+  - ApiKeyAuth: []
+paths:
+  /api/health:
+    get:
+      summary: Service status and IMAP readiness
+      security: []
+      responses:
+        "200": { description: OK }
+  /api/aliases:
+    get:
+      summary: Generate dot-trick or plus-tag aliases
+      parameters:
+        - { name: email, in: query, schema: { type: string }, example: "john@gmail.com" }
+        - { name: mode, in: query, schema: { type: string, enum: [dot, plus] } }
+        - { name: count, in: query, schema: { type: integer, default: 10 } }
+        - { name: random, in: query, schema: { type: boolean } }
+        - { name: tag, in: query, schema: { type: string }, example: "netflix" }
+      responses:
+        "200": { description: Generated aliases }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/messages:
+    get:
+      summary: List inbox messages
+      parameters:
+        - { name: to, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: unread, in: query, schema: { type: boolean } }
+        - { name: html, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        "200":
+          description: Matching messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
+  /api/messages/{uid}:
+    get:
+      summary: Read a single message
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: html, in: query, schema: { type: boolean, default: true } }
+      responses:
+        "200": { description: The message, content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+        "404": { description: Not found }
+    delete:
+      summary: Delete a single message
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Deleted }
+        "404": { description: Not found }
+  /api/otp:
+    get:
+      summary: Wait for and extract the newest OTP code or magic link
+      description: >
+        Polls the inbox until a verification code or magic link shows up for the
+        given alias. Ideal for automated signups — call it right after submitting
+        a signup form with `wait=60`.
+      parameters:
+        - { name: to, in: query, schema: { type: string }, example: "john+netflix@gmail.com" }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 120 }, description: Seconds to keep polling }
+        - { name: interval, in: query, schema: { type: integer, default: 3 } }
+        - { name: since, in: query, schema: { type: string, format: date-time }, description: Ignore mail older than this }
+        - { name: limit, in: query, schema: { type: integer, default: 5 } }
+      responses:
+        "200": { description: Code found, content: { application/json: { schema: { $ref: "#/components/schemas/Otp" } } } }
+        "404": { description: Nothing found within the wait window }
+  /api/aliases/register:
+    post:
+      summary: Record that an alias was given to a service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alias, service]
+              properties:
+                alias: { type: string, example: "john+netflix@gmail.com" }
+                service: { type: string, example: "netflix.com" }
+                note: { type: string }
+      responses:
+        "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/Alias" } } } }
+        "400": { description: Invalid input }
+  /api/aliases/registered:
+    get:
+      summary: List registered aliases
+      responses:
+        "200":
+          description: Registry contents
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  aliases: { type: array, items: { $ref: "#/components/schemas/Alias" } }
+  /api/aliases/registered/{alias}:
+    delete:
+      summary: Forget a registered alias
+      parameters:
+        - { name: alias, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Deleted }
+        "404": { description: Not registered }
+  /api/leaks:
+    get:
+      summary: Detect which service leaked or sold your address
+      description: >
+        Scans recent mail and flags anything that reached a registered alias from
+        a sender unrelated to the service that alias was created for.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 100 } }
+      responses:
+        "200":
+          description: Leak report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanned: { type: integer }
+                  count: { type: integer }
+                  leaks: { type: array, items: { $ref: "#/components/schemas/Leak" } }

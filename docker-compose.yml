@@ -1,0 +1,13 @@
+services:
+  temp-gmail-api:
+    build: .
+    image: temp-gmail-api:latest
+    container_name: temp-gmail-api
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 5000

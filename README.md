@@ -71,6 +71,49 @@ curl localhost:5000/api/leaks
 
 That is hard proof of which company leaked, sold or lost your address.
 
+**3. Your AI agent can sign itself up — MCP server included**
+
+`mcp_server.py` speaks the Model Context Protocol over stdio with zero extra dependencies, so Claude, Cursor or any MCP client gets `create_alias`, `wait_for_otp`, `list_messages`, `check_leaks` and `alias_stats` as tools. The agent makes its own alias, submits the form, waits for the code, and finishes the verification by itself.
+
+```json
+{
+  "mcpServers": {
+    "temp-gmail": {
+      "command": "python",
+      "args": ["/path/to/temp-gmail-api/mcp_server.py"],
+      "env": { "TGMAIL_URL": "http://127.0.0.1:5000" }
+    }
+  }
+}
+```
+
+**4. Push, not poll — signed webhooks**
+
+```bash
+curl -X POST localhost:5000/api/webhooks \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://your.app/hook","alias":"john+netflix@gmail.com"}'
+curl -X POST localhost:5000/api/watcher/start
+```
+
+The background watcher delivers each new mail — with the OTP already extracted — to your URL, signed with `X-Signature: sha256=...` so you can verify it came from your own instance.
+
+**5. Which alias has gone bad — `GET /api/aliases/stats`**
+
+Per-alias volume, unique senders, leak count and a `healthy` / `watch` / `retire` verdict.
+
+## Command line
+
+```bash
+python cli.py alias netflix.com          # create + register an alias, prints it
+python cli.py otp john+netflix@gmail.com --wait 60   # prints just the code
+python cli.py inbox --unread
+python cli.py leaks
+python cli.py stats
+```
+
+Pipe it straight into scripts: `CODE=$(python cli.py otp "$ALIAS" --wait 90)`
+
 ## Why this exists
 
 | Normal temp-mail sites | This |
@@ -90,6 +133,10 @@ That is hard proof of which company leaked, sold or lost your address.
 - **OTP / magic-link extraction** — `GET /api/otp?to=...&wait=60` — blocking poll that returns the code
 - **Alias registry** — `POST /api/aliases/register` — remember which alias went to which service (SQLite, no server needed)
 - **Leak detection** — `GET /api/leaks` — flags mail reaching an alias from an unrelated sender
+- **Signed webhooks + IMAP watcher** — `POST /api/webhooks` — push delivery with the OTP pre-extracted
+- **MCP server** — `mcp_server.py` — AI agents get alias + OTP tools over stdio, no dependencies
+- **CLI** — `python cli.py otp <alias> --wait 60` prints just the code, script-friendly
+- **Per-alias analytics** — `GET /api/aliases/stats` — healthy / watch / retire verdict
 - **Interactive API docs** — Swagger UI at `/api/docs`, OpenAPI spec at `/openapi.yaml`
 - **Rate limiting + optional API key** — `Flask-Limiter` and `X-API-Key` header auth
 
@@ -134,6 +181,12 @@ App runs on <http://localhost:5000> behind gunicorn, as a non-root user, with a 
 | `GET` | `/api/aliases/registered` | List registered aliases |
 | `DELETE` | `/api/aliases/registered/<alias>` | Forget an alias |
 | `GET` | `/api/leaks` | Report aliases receiving mail from unrelated senders |
+| `GET` | `/api/aliases/stats` | Per-alias health report and verdict |
+| `POST` | `/api/webhooks` | Subscribe a URL to new mail (signed delivery) |
+| `GET` | `/api/webhooks` | List subscriptions |
+| `DELETE` | `/api/webhooks/<id>` | Remove a subscription |
+| `GET` | `/api/watcher` | Watcher status |
+| `POST` | `/api/watcher/start\|stop` | Control the background watcher |
 | `GET` | `/api/docs` | Interactive Swagger UI |
 
 Full interactive reference: run the app and open <http://127.0.0.1:5000/api/docs>

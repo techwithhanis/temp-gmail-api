@@ -110,6 +110,55 @@ class AliasRegistry:
             )
         return cursor.rowcount > 0
 
+    def stats(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Per-alias health: volume, unique senders, leak count, and a verdict.
+
+        Tells you which alias has turned into a spam magnet and should be retired.
+        """
+        rows = self.list_all()
+        if not rows:
+            return []
+
+        leaks = self.find_leaks(messages)
+        leaks_by_alias: Dict[str, int] = {}
+        for leak in leaks:
+            leaks_by_alias[leak["alias"]] = leaks_by_alias.get(leak["alias"], 0) + 1
+
+        report: List[Dict[str, Any]] = []
+        for row in rows:
+            alias = row["alias"]
+            received = [
+                m
+                for m in messages
+                if alias in {str(a).strip().lower() for a in (m.get("to") or [])}
+            ]
+            senders = {_root_domain(m.get("from") or "") for m in received}
+            senders.discard("")
+            leak_count = leaks_by_alias.get(alias, 0)
+            last_seen = max((m.get("date") or "" for m in received), default=None) or None
+
+            if leak_count >= 3:
+                verdict = "retire"
+            elif leak_count:
+                verdict = "watch"
+            else:
+                verdict = "healthy"
+
+            report.append(
+                {
+                    "alias": alias,
+                    "service": row["service"],
+                    "messages": len(received),
+                    "unique_senders": len(senders),
+                    "leaks": leak_count,
+                    "last_message": last_seen,
+                    "created_at": row["created_at"],
+                    "verdict": verdict,
+                }
+            )
+        report.sort(key=lambda item: (item["leaks"], item["messages"]), reverse=True)
+        return report
+
     def find_leaks(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Flag mail that arrived at a registered alias from an unrelated sender.
 

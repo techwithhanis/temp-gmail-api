@@ -175,6 +175,55 @@ paths:
       responses:
         "200": { description: Deleted }
         "404": { description: Not registered }
+  /api/aliases/stats:
+    get:
+      summary: Per-alias health report with a healthy/watch/retire verdict
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 100 } }
+      responses:
+        "200": { description: Report }
+  /api/webhooks:
+    get:
+      summary: List webhook subscriptions
+      responses:
+        "200": { description: Subscriptions }
+    post:
+      summary: Subscribe a URL to new mail (HMAC-signed delivery)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, example: "https://your.app/hook" }
+                alias: { type: string, description: Only notify for this alias }
+                secret: { type: string, description: Signing secret (generated if omitted) }
+      responses:
+        "201": { description: Created }
+        "400": { description: Invalid URL }
+  /api/webhooks/{id}:
+    delete:
+      summary: Remove a webhook subscription
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Deleted }
+        "404": { description: Not found }
+  /api/watcher:
+    get:
+      summary: Background inbox watcher status
+      responses:
+        "200": { description: Status }
+  /api/watcher/{action}:
+    post:
+      summary: Start or stop the background inbox watcher
+      parameters:
+        - { name: action, in: path, required: true, schema: { type: string, enum: [start, stop] } }
+      responses:
+        "200": { description: New status }
+        "400": { description: Unknown action }
   /api/leaks:
     get:
       summary: Detect which service leaked or sold your address

@@ -21,6 +21,7 @@ from services.alias_generator import (
 from services import otp
 from services.imap_client import GmailImapService, ImapConfigError, ImapSettings
 from services.registry import AliasRegistry
+from services.webhooks import InboxWatcher, WebhookStore
 
 
 def _is_after(raw_date: Optional[str], cutoff: datetime) -> bool:
@@ -70,6 +71,18 @@ def create_app(
         service = imap_service
 
     registry = alias_registry or AliasRegistry(os.getenv("REGISTRY_DB", "aliases.db"))
+    webhook_store = WebhookStore(registry.db_path)
+    watcher = InboxWatcher(
+        service,
+        webhook_store,
+        enrich=lambda message: {"otp": otp.extract(message)},
+        poll_seconds=int(os.getenv("WATCHER_POLL_SECONDS", "30")),
+    )
+    app.extensions["watcher"] = watcher
+    app.extensions["webhooks"] = webhook_store
+
+    if os.getenv("WATCHER_AUTOSTART", "false").lower() in {"1", "true", "yes"}:
+        watcher.start()
 
     def require_api_key(fn: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(fn)
@@ -312,6 +325,74 @@ def create_app(
 
         leaks = registry.find_leaks(items)
         return jsonify({"scanned": len(items), "count": len(leaks), "leaks": leaks})
+
+    @app.get("/api/aliases/stats")
+    @require_api_key
+    def alias_stats() -> Any:
+        """Per-alias health report: volume, senders, leaks and a retire/watch verdict."""
+        try:
+            limit = max(1, min(int(request.args.get("limit", 100)), 100))
+        except ValueError:
+            return jsonify({"error": "limit must be an integer"}), 400
+
+        try:
+            items = service.list_messages(limit=limit, include_html=False)
+        except ImapConfigError as exc:
+            return jsonify({"error": str(exc)}), 503
+        except Exception as exc:
+            return jsonify({"error": f"IMAP fetch failed: {exc}"}), 502
+
+        report = registry.stats(items)
+        return jsonify({"scanned": len(items), "count": len(report), "aliases": report})
+
+    @app.post("/api/webhooks")
+    @require_api_key
+    def add_webhook() -> Any:
+        """Subscribe a URL to receive new mail for an alias (or for everything)."""
+        payload = request.get_json(silent=True) or {}
+        try:
+            hook = webhook_store.add(
+                url=payload.get("url", ""),
+                alias=payload.get("alias", "") or "",
+                secret=payload.get("secret", "") or "",
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(hook), 201
+
+    @app.get("/api/webhooks")
+    @require_api_key
+    def list_webhooks() -> Any:
+        """List webhook subscriptions."""
+        hooks = webhook_store.list_all()
+        return jsonify({"count": len(hooks), "webhooks": hooks})
+
+    @app.delete("/api/webhooks/<hook_id>")
+    @require_api_key
+    def delete_webhook(hook_id: str) -> Any:
+        """Remove a webhook subscription."""
+        if not webhook_store.delete(hook_id):
+            return jsonify({"error": f"Webhook '{hook_id}' not found"}), 404
+        return jsonify({"status": "deleted", "id": hook_id})
+
+    @app.get("/api/watcher")
+    @require_api_key
+    def watcher_status() -> Any:
+        """Report whether the background inbox watcher is running."""
+        return jsonify(watcher.status())
+
+    @app.post("/api/watcher/<action>")
+    @require_api_key
+    def watcher_control(action: str) -> Any:
+        """Start or stop the background inbox watcher."""
+        action = action.lower()
+        if action == "start":
+            changed = watcher.start()
+        elif action == "stop":
+            changed = watcher.stop()
+        else:
+            return jsonify({"error": "action must be 'start' or 'stop'"}), 400
+        return jsonify({"action": action, "changed": changed, **watcher.status()})
 
     @app.get("/api/docs")
     @limiter.exempt

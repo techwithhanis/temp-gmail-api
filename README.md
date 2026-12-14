@@ -1,6 +1,11 @@
-# Temp-Gmail Alias & Inbox API
+# Temp Mail Gmail API — disposable gmail.com addresses with automatic OTP reading
 
-**Unlimited disposable email addresses that all land in your own Gmail inbox — with a REST API and a dark-mode dashboard.**
+**Unlimited temporary email addresses that are real gmail.com aliases, with an API that reads the
+verification code for you.** Self-hosted, Docker ready, with a dark-mode dashboard, a temp-mail
+page for visitors, signed webhooks, a CLI and an MCP server for AI agents.
+
+A self-hosted alternative to temp-mail sites and paid Gmail OTP APIs — the mailbox is yours, so
+nothing you receive sits on someone else's server.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/flask-3.x-black)](https://flask.palletsprojects.com/)
@@ -254,3 +259,35 @@ MIT © [TechWithHanish](https://github.com/techwithhanis)
 ---
 
 ⭐ If this saved you from another throwaway inbox, consider starring the repo.
+
+
+## FAQ
+
+**Can this give me any random @gmail.com address?**
+No, and neither can anything else — Google owns those mailboxes. Every address here is an alias of
+a Gmail account you configure, which is exactly why websites accept it as a normal gmail.com address.
+
+**How do I read the OTP automatically?**
+`GET /api/otp?to=<alias>&wait=60` blocks until the mail lands and returns the code and any magic
+link. The CLI prints just the code: `python cli.py otp <alias> --wait 60`.
+
+**Does it work like a temp-mail website?**
+Yes. Set `PUBLIC_MODE=true` and `/temp` hands any visitor a throwaway gmail.com address and shows
+the verification code on the page by itself.
+
+**Can an AI agent use it?**
+Yes — `mcp_server.py` exposes `create_alias`, `wait_for_otp`, `list_messages`, `check_leaks` and
+`alias_stats` over the Model Context Protocol, with no extra dependencies.
+
+**How does leak detection work?**
+Register which alias you gave to which service, then `GET /api/leaks` flags any mail that reaches
+that alias from an unrelated sender — proof of who sold or lost your address.
+
+**Is it free?**
+Yes, MIT licensed and self-hosted. No credits, no per-request pricing.
+
+---
+
+**Keywords:** temp mail, temporary email, disposable email, temp gmail, gmail alias generator,
+gmail dot trick, plus addressing, OTP API, read OTP from email, email verification API, IMAP API,
+self-hosted temp mail, MCP server, signup automation, Flask REST API, Docker.
